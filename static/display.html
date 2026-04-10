@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Rastreamento</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f5f5f5;
+        }
+
+        .search-panel {
+            background: white;
+            padding: 20px;
+            margin: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            max-width: 600px;
+            margin: 20px auto;
+        }
+
+        .search-panel h2 {
+            margin: 0 0 20px 0;
+            color: #333;
+            text-align: center;
+        }
+
+        .search-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .search-box input {
+            flex: 1;
+            padding: 12px;
+            font-size: 16px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-family: monospace;
+        }
+
+        .search-box input:focus {
+            outline: none;
+            border-color: #2196F3;
+        }
+
+        .search-box button {
+            padding: 12px 25px;
+            background: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        .search-box button:hover {
+            background: #1976D2;
+        }
+
+        .search-box button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .status-message {
+            padding: 12px;
+            border-radius: 5px;
+            margin-top: 15px;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .status-message.success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .status-message.error {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .status-message.warning {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+            min-width: 280px;
+            display: none;
+        }
+
+        .info-panel.show {
+            display: block;
+        }
+
+        .info-panel h3 {
+            margin: 0 0 15px 0;
+            color: #333;
+            font-size: 18px;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .info-row:last-child {
+            border-bottom: none;
+        }
+
+        .info-label {
+            color: #666;
+            font-weight: bold;
+        }
+
+        .info-value {
+            color: #333;
+            font-family: monospace;
+        }
+
+        .btn-stop {
+            width: 100%;
+            padding: 10px;
+            background: #f44336;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        .btn-stop:hover {
+            background: #da190b;
+        }
+
+        .btn-center {
+            width: 100%;
+            padding: 10px;
+            background: #FF9800;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 5px;
+            font-weight: bold;
+        }
+
+        .btn-center:hover {
+            background: #e68900;
+        }
+
+        #map {
+            height: 100vh;
+        }
+
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .hint {
+            font-size: 12px;
+            color: #666;
+            margin-top: 10px;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="search-panel">
+        <h2>🔍 Buscar Veículo por ID</h2>
+        
+        <div class="search-box">
+            <input 
+                type="text" 
+                id="vehicleIdInput" 
+                placeholder="Digite o ID do veículo (ex: veiculo_abc123)"
+                autocomplete="off"
+            />
+            <button onclick="searchVehicle()">🔍 Buscar</button>
+        </div>
+
+        <div class="hint">
+            💡 Cole aqui o ID que aparece no celular do rastreador
+        </div>
+
+        <div id="statusMessage"></div>
+    </div>
+
+    <div id="infoPanel" class="info-panel">
+        <h3>📍 Informações do Rastreamento</h3>
+        
+        <div class="info-row">
+            <span class="info-label">ID:</span>
+            <span class="info-value" id="infoVehicle">-</span>
+        </div>
+        
+        <div class="info-row">
+            <span class="info-label">Precisão:</span>
+            <span class="info-value" id="infoAccuracy">-</span>
+        </div>
+        
+        <div class="info-row">
+            <span class="info-label">Última atualização:</span>
+            <span class="info-value" id="infoTime">-</span>
+        </div>
+
+        <div class="info-row">
+            <span class="info-label">Status:</span>
+            <span class="info-value pulse" id="infoStatus">🟢 Ativo</span>
+        </div>
+
+        <button class="btn-center" onclick="centerMap()">📍 Centralizar Mapa</button>
+        <button class="btn-stop" onclick="stopTracking()">⏹️ Parar Rastreamento</button>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        let currentVehicleId = null;
+        let map = L.map("map").setView([-23.55, -46.63], 13);
+        let marker = null;
+        let updateInterval = null;
+        let lastUpdateTime = null;
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "&copy; OpenStreetMap"
+        }).addTo(map);
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlVehicleId = urlParams.get('id');
+        if (urlVehicleId) {
+            document.getElementById('vehicleIdInput').value = urlVehicleId;
+            searchVehicle();
+        }
+
+        document.getElementById('vehicleIdInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                searchVehicle();
+            }
+        });
+
+        function showMessage(message, type) {
+            const msgEl = document.getElementById('statusMessage');
+            msgEl.textContent = message;
+            msgEl.className = `status-message ${type}`;
+            
+            if (type === 'error' || type === 'warning') {
+                setTimeout(() => {
+                    msgEl.textContent = '';
+                    msgEl.className = '';
+                }, 5000);
+            }
+        }
+
+        async function searchVehicle() {
+            const input = document.getElementById('vehicleIdInput');
+            const vehicleId = input.value.trim();
+
+            if (!vehicleId) {
+                showMessage('❌ Por favor, digite um ID válido', 'error');
+                return;
+            }
+            if (updateInterval) {
+                clearInterval(updateInterval);
+                updateInterval = null;
+            }
+
+            currentVehicleId = vehicleId;
+            showMessage('🔍 Buscando veículo...', 'warning');
+
+            const found = await updateLocation();
+
+            if (found) {
+                showMessage('✅ Veículo encontrado! Rastreamento iniciado', 'success');
+                document.getElementById('infoPanel').classList.add('show');
+                document.getElementById('infoVehicle').textContent = vehicleId;
+                
+                window.history.pushState({}, '', `?id=${vehicleId}`);
+
+                updateInterval = setInterval(updateLocation, 3000);
+            } else {
+                showMessage('❌ Veículo não encontrado. Verifique se o ID está correto e se o rastreamento está ativo no celular.', 'error');
+                document.getElementById('infoPanel').classList.remove('show');
+            }
+        }
+
+        async function updateLocation() {
+            if (!currentVehicleId) return false;
+
+            try {
+                const res = await fetch(`/api/location/${currentVehicleId}`);
+                const data = await res.json();
+
+                if (data.error || !data.latitude) {
+                    if (lastUpdateTime && Date.now() - lastUpdateTime > 30000) {
+                        document.getElementById('infoStatus').textContent = '🔴 Sem sinal';
+                    }
+                    return false;
+                }
+
+                const lat = data.latitude;
+                const lng = data.longitude;
+
+                lastUpdateTime = Date.now();
+
+                if (!marker) {
+                    marker = L.marker([lat, lng], {
+                        title: currentVehicleId
+                    }).addTo(map);
+                    
+                    marker.bindPopup(`
+                        <b>${currentVehicleId}</b><br>
+                        Precisão: ${Math.round(data.accuracy)}m
+                    `).openPopup();
+                    
+                    map.setView([lat, lng], 16);
+                } else {
+                    marker.setLatLng([lat, lng]);
+                    marker.getPopup().setContent(`
+                        <b>${currentVehicleId}</b><br>
+                        Precisão: ${Math.round(data.accuracy)}m
+                    `);
+                }
+
+                document.getElementById('infoAccuracy').textContent = 
+                    data.accuracy ? `${Math.round(data.accuracy)}m` : 'N/A';
+                
+                document.getElementById('infoTime').textContent = 
+                    data.timestamp ? new Date(data.timestamp).toLocaleTimeString('pt-BR') : 'N/A';
+                
+                document.getElementById('infoStatus').textContent = '🟢 Ativo';
+
+                return true;
+
+            } catch (err) {
+                console.error('Erro ao buscar localização:', err);
+                return false;
+            }
+        }
+
+        function centerMap() {
+            if (marker) {
+                map.setView(marker.getLatLng(), 16);
+                marker.openPopup();
+            } else {
+                showMessage('⚠️ Nenhum veículo sendo rastreado', 'warning');
+            }
+        }
+
+        function stopTracking() {
+            if (updateInterval) {
+                clearInterval(updateInterval);
+                updateInterval = null;
+            }
+            
+            if (marker) {
+                map.removeLayer(marker);
+                marker = null;
+            }
+
+            currentVehicleId = null;
+            lastUpdateTime = null;
+            
+            document.getElementById('infoPanel').classList.remove('show');
+            document.getElementById('vehicleIdInput').value = '';
+            
+            window.history.pushState({}, '', window.location.pathname);
+            
+            map.setView([-23.55, -46.63], 13);
+            
+            showMessage('⏹️ Rastreamento interrompido', 'warning');
+        }
+
+        window.addEventListener('offline', () => {
+            showMessage('📡 Sem conexão com a internet', 'error');
+        });
+
+        window.addEventListener('online', () => {
+            showMessage('✅ Conexão restabelecida', 'success');
+            if (currentVehicleId) {
+                updateLocation();
+            }
+        });
+    </script>
+
+</body>
+
+</html>

@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rastreamento</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: #f5f5f5;
+        }
+
+        .header {
+            background: #2196F3;
+            color: white;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .id-display {
+            background: #333;
+            color: #fff;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .id-display strong {
+            font-size: 18px;
+        }
+
+        .id-display span {
+            background: #555;
+            padding: 5px 10px;
+            border-radius: 5px;
+            margin: 0 10px;
+            font-family: monospace;
+        }
+
+        .controls {
+            text-align: center;
+            padding: 20px;
+        }
+
+        button {
+            padding: 15px 30px;
+            margin: 10px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-start {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-start:hover {
+            background: #45a049;
+        }
+
+        .btn-stop {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-stop:hover {
+            background: #da190b;
+        }
+
+        .btn-copy {
+            background: #FF9800;
+            color: white;
+            padding: 8px 15px;
+            font-size: 14px;
+        }
+
+        .btn-copy:hover {
+            background: #e68900;
+        }
+
+        .btn-install {
+            background: #9C27B0;
+            color: white;
+        }
+
+        #map {
+            height: 400px;
+            margin: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .status {
+            text-align: center;
+            padding: 10px;
+            margin: 20px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+
+        .status.inactive {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .status.active {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 15px;
+            margin: 20px;
+            border-radius: 5px;
+            border-left: 4px solid #ffc107;
+        }
+
+        .info-box {
+            background: white;
+            padding: 15px;
+            margin: 20px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="header">
+        <h2>📍 Rastreador em Tempo Real</h2>
+    </div>
+
+    <div class="id-display">
+        <strong>Seu ID de Rastreamento:</strong>
+        <span id="myId"></span>
+        <button class="btn-copy" onclick="copyId()">📋 Copiar ID</button>
+    </div>
+
+    <div id="status" class="status inactive">⏹️ Rastreamento Inativo</div>
+
+    <div class="warning" id="permissionWarning" style="display:none;">
+        ⚠️ Para rastrear em background, você precisa aceitar a permissão de localização permanentemente!
+    </div>
+
+    <div class="controls">
+        <button class="btn-start" onclick="startTracking()">▶️ Iniciar Rastreamento</button>
+        <button class="btn-stop" onclick="stopTracking()">⏹️ Parar Rastreamento</button>
+        <button class="btn-install" id="installBtn" style="display:none;" onclick="installApp()">📲 Instalar App</button>
+    </div>
+
+    <div class="info-box">
+        <h3>💡 Dicas para rastreamento contínuo:</h3>
+        <ul>
+            <li>✅ Aceite a permissão de localização "Sempre permitir"</li>
+            <li>✅ Instale o app no celular (botão acima)</li>
+            <li>✅ Desative o modo economia de bateria para este app</li>
+            <li>✅ Nas configurações do navegador, permita executar em segundo plano</li>
+        </ul>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        function getVehicleId() {
+            const params = new URLSearchParams(window.location.search);
+            let id = params.get('id');
+
+            if (!id) {
+                id = localStorage.getItem('vehicleId');
+                if (!id) {
+                    id = 'veiculo_' + Math.random().toString(36).substr(2, 9);
+                    localStorage.setItem('vehicleId', id);
+                }
+            } else {
+                localStorage.setItem('vehicleId', id);
+            }
+
+            return id;
+        }
+
+        const VEHICLE_ID = getVehicleId();
+        document.getElementById('myId').textContent = VEHICLE_ID;
+
+        let map, marker, watchId;
+        let isTracking = false;
+        let deferredPrompt;
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js')
+                .then(reg => console.log('Service Worker registrado'))
+                .catch(err => console.log('Erro no Service Worker:', err));
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            document.getElementById('installBtn').style.display = 'inline-block';
+        });
+
+        function installApp() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        console.log('App instalado!');
+                    }
+                    deferredPrompt = null;
+                    document.getElementById('installBtn').style.display = 'none';
+                });
+            }
+        }
+
+        function copyId() {
+            navigator.clipboard.writeText(VEHICLE_ID);
+            alert('✅ ID copiado: ' + VEHICLE_ID);
+        }
+
+        async function requestPersistentPermission() {
+            if ('permissions' in navigator) {
+                try {
+                    const result = await navigator.permissions.query({ name: 'geolocation' });
+                    if (result.state === 'prompt') {
+                        document.getElementById('permissionWarning').style.display = 'block';
+                    }
+                } catch (err) {
+                    console.log('Não foi possível verificar permissões');
+                }
+            }
+        }
+
+        function startTracking() {
+            if (isTracking) {
+                alert('⚠️ Rastreamento já está ativo!');
+                return;
+            }
+
+            if (!navigator.geolocation) {
+                alert('❌ Geolocalização não suportada neste navegador');
+                return;
+            }
+
+            requestPersistentPermission();
+
+            localStorage.setItem('isTracking', 'true');
+
+            watchId = navigator.geolocation.watchPosition(
+                pos => {
+                    const lat = pos.coords.latitude;
+                    const lon = pos.coords.longitude;
+                    const acc = pos.coords.accuracy;
+
+                    showMap(lat, lon);
+                    send(lat, lon, acc);
+                    
+                    localStorage.setItem('lastLat', lat);
+                    localStorage.setItem('lastLon', lon);
+                    localStorage.setItem('lastUpdate', Date.now());
+                },
+                err => {
+                    console.error('Erro ao obter localização:', err);
+                    if (err.code === 1) {
+                        alert('❌ Permissão negada. Por favor, aceite "Sempre permitir" nas configurações do navegador.');
+                    }
+                },
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0,
+                    timeout: 30000
+                }
+            );
+
+            isTracking = true;
+            updateStatus(true);
+
+            if ('wakeLock' in navigator) {
+                navigator.wakeLock.request('screen').catch(err => {
+                    console.log('Wake Lock não disponível:', err);
+                });
+            }
+        }
+
+        function stopTracking() {
+            if (watchId) {
+                navigator.geolocation.clearWatch(watchId);
+            }
+            isTracking = false;
+            localStorage.setItem('isTracking', 'false');
+            updateStatus(false);
+        }
+
+        function updateStatus(active) {
+            const statusEl = document.getElementById('status');
+            if (active) {
+                statusEl.className = 'status active';
+                statusEl.textContent = '✅ Rastreamento Ativo - Pode minimizar o app!';
+            } else {
+                statusEl.className = 'status inactive';
+                statusEl.textContent = '⏹️ Rastreamento Inativo';
+            }
+        }
+
+        function showMap(lat, lon) {
+            if (!map) {
+                map = L.map("map").setView([lat, lon], 16);
+                L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                    attribution: "&copy; OpenStreetMap"
+                }).addTo(map);
+                marker = L.marker([lat, lon]).addTo(map);
+                marker.bindPopup(`<b>${VEHICLE_ID}</b><br>Você está aqui`).openPopup();
+            } else {
+                marker.setLatLng([lat, lon]);
+                map.panTo([lat, lon]);
+            }
+        }
+
+        function send(lat, lon, acc) {
+            fetch("/api/location", {
+                method: "POST",
+                headers: { 
+                    "Content-Type": "application/json",
+                    "ngrok-skip-browser-warning": "true"
+                },
+                body: JSON.stringify({
+                    vehicleId: VEHICLE_ID,
+                    latitude: lat,
+                    longitude: lon,
+                    accuracy: acc,
+                    timestamp: Date.now()
+                })
+            }).catch(err => console.error('Erro ao enviar localização:', err));
+        }
+
+        window.addEventListener('load', () => {
+            if (localStorage.getItem('isTracking') === 'true') {
+                startTracking();
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && localStorage.getItem('isTracking') === 'true' && !isTracking) {
+                startTracking();
+            }
+        });
+    </script>
+
+</body>
+
+</html>
